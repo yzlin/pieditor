@@ -21,6 +21,7 @@ All notable changes to this project will be documented in this file.
 - Add a default-on empty-editor double-submit gesture that sends literal `continue`, queues it as a follow-up while busy, and shows a warning-colored editor frame during the 500 ms armed window.
 - Add `doubleSubmitMessage` config to customize the text sent by the double-submit gesture (default `continue`).
 - Add `/pieditor` settings menu to edit scalar settings in the global config, applied live without restarting.
+- Add `filePicker.browser: "rex"` to open the Rex terminal's Insert Path popover on `@` and insert the picked paths as `@` refs, with fallback to the builtin picker outside Rex.
 
 ### Changed
 

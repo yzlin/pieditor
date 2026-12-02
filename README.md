@@ -109,6 +109,9 @@ Then add the rest of your config fields:
   - `previewHighlightMode`: `"native"` or `"builtin"` (default `"builtin"`)
     - `"builtin"`: always use Pi's built-in JS highlighter and skip native warmup/load work
     - `"native"`: use the optional picker-local Rust/syntect highlighter backed by bat's embedded compiled assets, with Pi built-in highlighting as runtime fallback if the native binary is unavailable
+  - `browser`: `"builtin"` or `"rex"` (default `"builtin"`)
+    - `"builtin"`: `@` opens pieditor's file picker
+    - `"rex"`: when Pi runs in a Rex terminal pane (`REX_BLOCK` is set), `@` opens Rex's Insert Path popover through `rex do pane.insert_path`. Rex types the picked path as a shell-escaped bracketed paste. pieditor turns it into an `@path` ref and quotes it as `@"path with space"` when the path has whitespace. If the typed text is not a list of existing paths, it stays as a plain paste. Any key typed before the pick ends the wait. Escape in the popover sends nothing, so the draft stays unchanged. Rex does not report that cancel, so a paste of existing paths sent within 60 seconds and before any key press is still converted to `@` refs. Outside Rex, or when the `rex` command fails (for example, when Rex refuses client actions), `@` opens the builtin picker. The setting is read when the editor is created, so a change applies after `/pieditor` reloads it or after a new session.
 - `editorChrome`: nested editor chrome config
   - `style`: `classic` or `amp` (default `classic`); `classic` preserves the existing editor chrome. `amp` uses rounded Amp-style editor borders, keeps status-bar `leftSegments` and `rightSegments` split across the top border with border-line fill between them, moves configured `path`/`git` status segments to the right-aligned bottom border, keeps an empty Amp frame when `statusBar.enabled` is `false`, and falls back to classic editor lines in very narrow terminals. It does not add Amp non-editor UI, color config, or other Amp features.
 - `statusBar`: nested status-bar config
@@ -175,7 +178,8 @@ Then add the rest of your config fields:
     "allowFolderSelection": true,
     "skipPatterns": ["node_modules"],
     "tabCompletionMode": "bestMatch",
-    "previewHighlightMode": "builtin"
+    "previewHighlightMode": "builtin",
+    "browser": "builtin"
   },
   "statusBar": {
     "enabled": true,

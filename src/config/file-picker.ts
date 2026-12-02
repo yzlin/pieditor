@@ -1,4 +1,5 @@
 import type {
+  FilePickerBrowser,
   PickerConfig,
   PickerRuntimeConfig,
   PickerState,
@@ -8,6 +9,7 @@ import type {
 
 export const DEFAULT_TAB_COMPLETION_MODE: TabCompletionMode = "bestMatch";
 export const DEFAULT_PREVIEW_HIGHLIGHT_MODE: PreviewHighlightMode = "builtin";
+export const DEFAULT_FILE_PICKER_BROWSER: FilePickerBrowser = "builtin";
 
 export const DEFAULT_FILE_PICKER_CONFIG: PickerRuntimeConfig = {
   respectGitignore: true,
@@ -16,6 +18,7 @@ export const DEFAULT_FILE_PICKER_CONFIG: PickerRuntimeConfig = {
   skipPatterns: ["node_modules"],
   tabCompletionMode: DEFAULT_TAB_COMPLETION_MODE,
   previewHighlightMode: DEFAULT_PREVIEW_HIGHLIGHT_MODE,
+  browser: DEFAULT_FILE_PICKER_BROWSER,
 };
 
 export function normalizeTabCompletionMode(value: unknown): TabCompletionMode {
@@ -39,6 +42,10 @@ export function normalizePreviewHighlightMode(value: unknown): PreviewHighlightM
   return value === "builtin" || value === "native" ? value : DEFAULT_PREVIEW_HIGHLIGHT_MODE;
 }
 
+export function normalizeFilePickerBrowser(value: unknown): FilePickerBrowser {
+  return value === "builtin" || value === "rex" ? value : DEFAULT_FILE_PICKER_BROWSER;
+}
+
 export function normalizeFilePickerConfig(value: unknown): Partial<PickerRuntimeConfig> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return {};
@@ -47,6 +54,7 @@ export function normalizeFilePickerConfig(value: unknown): Partial<PickerRuntime
   const parsed = value as PickerConfig & {
     tabCompletionMode?: unknown;
     previewHighlightMode?: unknown;
+    browser?: unknown;
   };
   const next: Partial<PickerRuntimeConfig> = {};
 
@@ -77,6 +85,10 @@ export function normalizeFilePickerConfig(value: unknown): Partial<PickerRuntime
     next.previewHighlightMode = normalizePreviewHighlightMode(parsed.previewHighlightMode);
   }
 
+  if (Object.hasOwn(parsed, "browser")) {
+    next.browser = normalizeFilePickerBrowser(parsed.browser);
+  }
+
   return next;
 }
 
@@ -99,6 +111,7 @@ export function mergeFilePickerConfigs(
       skipPatterns: config.skipPatterns ?? merged.skipPatterns,
       tabCompletionMode: config.tabCompletionMode ?? merged.tabCompletionMode,
       previewHighlightMode: config.previewHighlightMode ?? merged.previewHighlightMode,
+      browser: config.browser ?? merged.browser,
     };
   }
 

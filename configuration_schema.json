@@ -107,6 +107,12 @@
           "enum": ["native", "builtin"],
           "default": "builtin",
           "description": "How the preview pane highlights source code. 'builtin' uses Pi's JS highlighter; 'native' uses the optional local syntect addon with builtin fallback."
+        },
+        "browser": {
+          "type": "string",
+          "enum": ["builtin", "rex"],
+          "default": "builtin",
+          "description": "What '@' opens. 'builtin' opens pieditor's file picker. 'rex' opens the Rex terminal's Insert Path popover when pi runs in a Rex pane, converts the typed paths into @refs, and falls back to 'builtin' outside Rex or when Rex refuses the action."
         }
       }
     },

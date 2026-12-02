@@ -17,7 +17,8 @@
     "allowFolderSelection": true,
     "skipPatterns": ["node_modules"],
     "tabCompletionMode": "bestMatch",
-    "previewHighlightMode": "builtin"
+    "previewHighlightMode": "builtin",
+    "browser": "builtin"
   },
   "statusBar": {
     "enabled": true,

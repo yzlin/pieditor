@@ -9,6 +9,7 @@ import {
 import type { EditorTheme, TUI } from "@earendil-works/pi-tui";
 
 import { loadConfig } from "./config.js";
+import { createRexPathBrowser, isRexTerminal } from "./editor/rex-path-browser.js";
 import { EnhancedEditor } from "./enhanced-editor.js";
 import { warmPreviewHighlighter } from "./file-picker-highlight.js";
 import { invalidateGitBranch, invalidateGitStatus } from "./status-bar-git.js";
@@ -108,6 +109,8 @@ export function createPieditorComposition(
         commandRemap: config.commandRemap,
         doublePaste: config.doublePaste,
         editorChrome: config.editorChrome,
+        rexPathBrowser:
+          config.filePicker.browser === "rex" && isRexTerminal() ? createRexPathBrowser() : null,
         statusBar: {
           config: config.statusBar,
           getContext: () => runtime.activeContext,

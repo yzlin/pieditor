@@ -74,6 +74,7 @@ Owns:
 - double-paste inspection/state and native marker confirmation through supported editor text APIs
 - autocomplete wrapping
 - status-bar insertion above the native editor border
+- optional Rex Insert Path integration (`src/editor/rex-path-browser.ts`): when `filePicker.browser` is `"rex"` and `REX_BLOCK` is set, `@` runs `rex do pane.insert_path`; the next bracketed paste is converted to `@` refs if every shell-unescaped word is an existing path, and any other input first ends the wait
 
 ### `src/file-picker/*`
 

@@ -6,6 +6,8 @@ export interface FileEntry {
 
 export type TabCompletionMode = "segment" | "bestMatch";
 export type PreviewHighlightMode = "native" | "builtin";
+/** Which browser `@` opens. "rex" uses Rex's Insert Path inside Rex terminals and falls back to "builtin". */
+export type FilePickerBrowser = "builtin" | "rex";
 
 export interface PickerState {
   respectGitignore: boolean;
@@ -20,6 +22,7 @@ export interface PickerConfig {
   skipPatterns?: string[];
   tabCompletionMode?: TabCompletionMode;
   previewHighlightMode?: PreviewHighlightMode;
+  browser?: FilePickerBrowser;
 }
 
 export interface PickerRuntimeConfig {
@@ -29,6 +32,7 @@ export interface PickerRuntimeConfig {
   skipPatterns: string[];
   tabCompletionMode: TabCompletionMode;
   previewHighlightMode: PreviewHighlightMode;
+  browser: FilePickerBrowser;
 }
 
 export interface BrowserOption {

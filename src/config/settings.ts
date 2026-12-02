@@ -101,6 +101,14 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     values: ["native", "builtin"],
   },
   {
+    id: "filePicker.browser",
+    label: "File picker: browser",
+    description:
+      "What '@' opens. 'rex' uses Rex's Insert Path in Rex terminals and falls back to builtin.",
+    kind: "enum",
+    values: ["builtin", "rex"],
+  },
+  {
     id: "statusBar.enabled",
     label: "Status bar",
     description: "Show the pieditor status bar.",

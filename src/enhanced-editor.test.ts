@@ -31,6 +31,7 @@ function createEditor(
     borderColor?: (value: string) => string;
     onContinue?: () => void;
     doublePaste?: { enabled: boolean; windowMs: number };
+    rexPathBrowser?: { open(): Promise<boolean> } | null;
     notifications?: Array<{ message: string; level: string | undefined }>;
     onNotify?: (message: string, level?: string) => void;
     onRequestRender?: () => void;
@@ -91,6 +92,7 @@ function createEditor(
     canTriggerDoubleEscapeCommand: options?.canTriggerDoubleEscapeCommand ?? (() => false),
     commandRemap,
     doublePaste: options?.doublePaste ?? { enabled: true, windowMs: 1000 },
+    rexPathBrowser: options?.rexPathBrowser ?? null,
     editorChrome: {
       style: options?.editorChromeStyle ?? "classic",
     },
@@ -553,6 +555,102 @@ describe("EnhancedEditor double paste", () => {
     editor.handleInput(pasteInput(second));
 
     expect(notifications.filter(({ level }) => level === "warning")).toHaveLength(1);
+  });
+});
+
+describe("EnhancedEditor Rex path browser", () => {
+  const rexBrowser = (accepted: boolean) => {
+    const calls = { opened: 0 };
+    return {
+      calls,
+      browser: {
+        open: async () => {
+          calls.opened += 1;
+          return accepted;
+        },
+      },
+    };
+  };
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("opens Rex on @ and turns the path Rex types into an @ ref", async () => {
+    const rex = rexBrowser(true);
+    const editor = createEditor({}, { rexPathBrowser: rex.browser });
+    editor.setText("see ");
+
+    editor.handleInput("@");
+    await flush();
+    expect(rex.calls.opened).toBe(1);
+    expect(editor.getText()).toBe("see ");
+
+    editor.handleInput(pasteInput("package.json"));
+    expect(editor.getText()).toBe("see @package.json ");
+  });
+
+  it("handles Rex text split across input chunks even with double paste off", async () => {
+    const rex = rexBrowser(true);
+    const editor = createEditor(
+      {},
+      { rexPathBrowser: rex.browser, doublePaste: { enabled: false, windowMs: 1000 } },
+    );
+
+    editor.handleInput("@");
+    await flush();
+    editor.handleInput(`${PASTE_START}src/`);
+    editor.handleInput(PASTE_END);
+    expect(editor.getText()).toBe("@src/ ");
+  });
+
+  it("treats typed keys after Rex opened as a cancel and keeps later pastes native", async () => {
+    const rex = rexBrowser(true);
+    const editor = createEditor({}, { rexPathBrowser: rex.browser });
+
+    editor.handleInput("@");
+    await flush();
+    editor.handleInput("x");
+    editor.handleInput(pasteInput("package.json"));
+    expect(editor.getText()).toBe("xpackage.json");
+  });
+
+  it("keeps a Rex paste that is not an existing path as plain text", async () => {
+    const rex = rexBrowser(true);
+    const editor = createEditor({}, { rexPathBrowser: rex.browser });
+
+    editor.handleInput("@");
+    await flush();
+    editor.handleInput(pasteInput("no-such-file.txt"));
+    expect(editor.getText()).toBe("no-such-file.txt");
+  });
+
+  it("keeps a paste as plain text when it arrives after the Rex wait expired", async () => {
+    const originalNow = Date.now;
+    let now = 1000;
+    Date.now = () => now;
+    try {
+      const rex = rexBrowser(true);
+      const editor = createEditor({}, { rexPathBrowser: rex.browser });
+
+      editor.handleInput("@");
+      await flush();
+      now += 60_001;
+      editor.handleInput(pasteInput("package.json"));
+      expect(editor.getText()).toBe("package.json");
+    } finally {
+      Date.now = originalNow;
+    }
+  });
+
+  it("does not wait for Rex text when Rex refused the action", async () => {
+    const rex = rexBrowser(false);
+    const editor = createEditor({}, { rexPathBrowser: rex.browser });
+    (editor as unknown as { ui: { custom: () => Promise<undefined> } }).ui.custom = async () =>
+      undefined;
+
+    editor.handleInput("@");
+    await flush();
+    expect(rex.calls.opened).toBe(1);
+    editor.handleInput(pasteInput("package.json"));
+    expect(editor.getText()).toBe("package.json");
   });
 });
 

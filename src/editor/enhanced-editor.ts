@@ -36,6 +36,7 @@ import {
   type DoublePasteState,
   inspectDoublePaste,
 } from "./double-paste.js";
+import { type RexPathBrowser, rexInsertedTextToRefs } from "./rex-path-browser.js";
 
 interface EditorRenderCache {
   width: number;
@@ -53,6 +54,8 @@ interface EnhancedEditorOptions {
   commandRemap: Record<string, string>;
   doublePaste: DoublePasteRuntimeConfig;
   editorChrome: EditorChromeRuntimeConfig;
+  /** Set when `@` should open Rex's Insert Path instead of the builtin picker. */
+  rexPathBrowser?: RexPathBrowser | null;
   statusBar: {
     config: StatusBarRuntimeConfig;
     getContext: () => ExtensionContext | null;
@@ -146,10 +149,15 @@ const EMPTY_DOUBLE_PASTE_STATE: DoublePasteState = {
   pending: null,
 };
 
+/** Rex reports neither a pick nor a cancel, so a paste after this long is not treated as its insert. */
+const REX_INSERT_WAIT_MS = 60_000;
+
 export class EnhancedEditor extends CustomEditor {
   private readonly tuiInstance: TUI;
   private readonly sessionStartTime = Date.now();
   private openingPicker = false;
+  /** Time Rex accepted Insert Path; 0 when not waiting for its insert. */
+  private rexInsertWaitStartedAt = 0;
   private doublePasteState = EMPTY_DOUBLE_PASTE_STATE;
   private bracketedPasteBuffer: string | null = null;
   private warnedDoublePasteFailure = false;
@@ -238,10 +246,20 @@ export class EnhancedEditor extends CustomEditor {
   }
 
   async openFilePickerAtCursor(): Promise<void> {
+    const rexPathBrowser = this.options.rexPathBrowser;
+    if (rexPathBrowser && (await rexPathBrowser.open())) {
+      // Rex types the picked paths into this terminal as a bracketed paste.
+      this.rexInsertWaitStartedAt = Date.now();
+      return;
+    }
     const refs = await openFilePicker(this.ui);
     if (!refs) {
       return;
     }
+    this.insertRefsAtCursor(refs);
+  }
+
+  private insertRefsAtCursor(refs: string): void {
     const beforeText = this.getText();
     this.insertTextAtCursor(`${refs} `);
     this.cancelDoublePasteAfterDraftChange(beforeText);
@@ -275,6 +293,14 @@ export class EnhancedEditor extends CustomEditor {
       return;
     }
 
+    if (
+      this.rexInsertWaitStartedAt !== 0 &&
+      this.bracketedPasteBuffer === null &&
+      !data.startsWith(BRACKETED_PASTE_START)
+    ) {
+      this.rexInsertWaitStartedAt = 0;
+    }
+
     if (!matchesInterrupt(this.keybindingsManager, data)) {
       this.lastEscapeTime = 0;
     }
@@ -292,7 +318,10 @@ export class EnhancedEditor extends CustomEditor {
     }
     this.doubleSubmitContinue.nonSubmitInput();
 
-    if (this.options.doublePaste.enabled && this.handleBracketedPasteInput(data)) {
+    if (
+      (this.options.doublePaste.enabled || this.rexInsertWaitStartedAt !== 0) &&
+      this.handleBracketedPasteInput(data)
+    ) {
       return;
     }
 
@@ -355,12 +384,33 @@ export class EnhancedEditor extends CustomEditor {
     const envelopeEnd = endIndex + BRACKETED_PASTE_END.length;
     const envelope = buffered.slice(0, envelopeEnd);
     const remaining = buffered.slice(envelopeEnd);
-    if (!this.handleDoublePaste(envelope)) {
+    if (
+      !this.handleRexInsert(envelope) &&
+      !(this.options.doublePaste.enabled && this.handleDoublePaste(envelope))
+    ) {
       this.handleNativeInput(envelope);
     }
     if (remaining) {
       this.handleInput(remaining);
     }
+    return true;
+  }
+
+  private handleRexInsert(envelope: string): boolean {
+    const waitStartedAt = this.rexInsertWaitStartedAt;
+    this.rexInsertWaitStartedAt = 0;
+    if (waitStartedAt === 0 || Date.now() - waitStartedAt > REX_INSERT_WAIT_MS) {
+      return false;
+    }
+    const text = envelope.slice(
+      BRACKETED_PASTE_START.length,
+      envelope.length - BRACKETED_PASTE_END.length,
+    );
+    const refs = rexInsertedTextToRefs(text);
+    if (!refs) {
+      return false;
+    }
+    this.insertRefsAtCursor(refs);
     return true;
   }
 
