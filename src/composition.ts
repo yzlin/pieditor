@@ -109,6 +109,7 @@ export function createPieditorComposition(
         commandRemap: config.commandRemap,
         doublePaste: config.doublePaste,
         editorChrome: config.editorChrome,
+        imageThumbnails: config.imageThumbnails.enabled,
         rexPathBrowser:
           config.filePicker.browser === "rex" && isRexTerminal() ? createRexPathBrowser() : null,
         statusBar: {

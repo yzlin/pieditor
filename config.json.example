@@ -11,6 +11,9 @@
     "enabled": true,
     "windowMs": 1000
   },
+  "imageThumbnails": {
+    "enabled": true
+  },
   "filePicker": {
     "respectGitignore": true,
     "skipHidden": true,

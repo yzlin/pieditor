@@ -1,7 +1,15 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import type { ExtensionContext, ReadonlyFooterDataProvider } from "@earendil-works/pi-coding-agent";
-import type { AutocompleteItem, AutocompleteProvider } from "@earendil-works/pi-tui";
+import {
+  type AutocompleteItem,
+  type AutocompleteProvider,
+  setCapabilities,
+} from "@earendil-works/pi-tui";
+import photon from "@silvia-odwyer/photon-node";
 
 import { renderAmpEditorChrome } from "./editor/amp-chrome";
 import { matchesInterrupt } from "./editor/double-escape";
@@ -31,6 +39,7 @@ function createEditor(
     borderColor?: (value: string) => string;
     onContinue?: () => void;
     doublePaste?: { enabled: boolean; windowMs: number };
+    imageThumbnails?: boolean;
     rexPathBrowser?: { open(): Promise<boolean> } | null;
     notifications?: Array<{ message: string; level: string | undefined }>;
     onNotify?: (message: string, level?: string) => void;
@@ -92,6 +101,7 @@ function createEditor(
     canTriggerDoubleEscapeCommand: options?.canTriggerDoubleEscapeCommand ?? (() => false),
     commandRemap,
     doublePaste: options?.doublePaste ?? { enabled: true, windowMs: 1000 },
+    imageThumbnails: options?.imageThumbnails ?? false,
     rexPathBrowser: options?.rexPathBrowser ?? null,
     editorChrome: {
       style: options?.editorChromeStyle ?? "classic",
@@ -1135,5 +1145,85 @@ describe("EnhancedEditor command remap", () => {
 
     expect(lines).toEqual(detachedEditor.render(width));
     expect(lines.join("\n")).not.toContain("test-model");
+  });
+});
+
+describe("EnhancedEditor image thumbnails", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pieditor-editor-thumbs-"));
+  const imagePath = join(dir, "shot.png");
+  const pixels = new photon.PhotonImage(new Uint8Array(32 * 32 * 4).fill(255), 32, 32);
+  writeFileSync(imagePath, pixels.get_bytes());
+  pixels.free();
+
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+    setCapabilities({ images: null, trueColor: false, hyperlinks: false });
+  });
+
+  async function renderWhenReady(editor: EnhancedEditor, width: number, ready: Promise<void>) {
+    editor.render(width);
+    await ready;
+    return editor.render(width);
+  }
+
+  it("draws the strip inside the classic frame, above the bottom border", async () => {
+    setCapabilities({ images: "kitty", trueColor: true, hyperlinks: false });
+    let markReady: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      markReady = resolve;
+    });
+    const editor = createEditor({}, { imageThumbnails: true, onRequestRender: () => markReady() });
+    editor.setText(`look at ${imagePath}`);
+
+    const lines = await renderWhenReady(editor, 80, ready);
+    const imageRow = lines.findIndex((line) => line.includes("\x1b_G"));
+
+    expect(lines[0]).toBe("─".repeat(80));
+    expect(lines[imageRow - 1]).toBe("");
+    // At 80 columns a tile is 4 rows; Kitty draws over the 3 empty rows below the image line.
+    expect(lines.slice(imageRow + 1, imageRow + 4)).toEqual(["", "", ""]);
+    expect(lines[imageRow + 4]).toBe("─".repeat(80));
+    expect(lines).toHaveLength(imageRow + 5);
+  });
+
+  it("draws the strip inside the amp frame, skipping over the image cells", async () => {
+    setCapabilities({ images: "kitty", trueColor: true, hyperlinks: false });
+    let markReady: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      markReady = resolve;
+    });
+    const editor = createEditor(
+      {},
+      { imageThumbnails: true, editorChromeStyle: "amp", onRequestRender: () => markReady() },
+    );
+    editor.setText(imagePath);
+
+    const lines = await renderWhenReady(editor, 60, ready);
+    const frameEnd = lines.findIndex((line) => line.startsWith("╰"));
+    const imageRow = lines.findIndex((line) => line.includes("\x1b_G"));
+    const image = lines[imageRow] ?? "";
+    const columns = Number(/,c=(\d+)/.exec(image)?.[1]);
+
+    expect(imageRow).toBeGreaterThan(0);
+    expect(lines[imageRow - 1]).toBe(`│${" ".repeat(58)}│`);
+    // Border, space, indent, image, then cursor-forward over the image cells and the rest padded.
+    expect(image.startsWith("│   \x1b_G")).toBe(true);
+    expect(image.endsWith(`\x1b\\\x1b[${columns}C${" ".repeat(56 - 2 - columns)} │`)).toBe(true);
+    // At 56 inner columns the tile is 3 rows: two bordered rows under the image line.
+    expect(lines.slice(imageRow + 1, frameEnd)).toEqual([
+      `│${" ".repeat(58)}│`,
+      `│${" ".repeat(58)}│`,
+    ]);
+  });
+
+  it("leaves the editor unchanged when thumbnails are off or there are no images", () => {
+    setCapabilities({ images: "kitty", trueColor: true, hyperlinks: false });
+    const off = createEditor({}, { imageThumbnails: false });
+    const plain = createEditor({}, { imageThumbnails: true });
+    off.setText(imagePath);
+    plain.setText("no images here");
+
+    expect(off.render(40).join("\n")).not.toContain("\x1b_G");
+    expect(plain.render(40)).toHaveLength(3);
   });
 });

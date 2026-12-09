@@ -83,6 +83,9 @@ describe("pieditor config", () => {
         enabled: true,
         windowMs: 1000,
       },
+      imageThumbnails: {
+        enabled: true,
+      },
       filePicker: {
         ...DEFAULT_FILE_PICKER_CONFIG,
         respectGitignore: false,
@@ -127,6 +130,20 @@ describe("pieditor config", () => {
     );
 
     expect(config.doublePaste).toEqual({ enabled: true, windowMs: 750 });
+  });
+
+  it("lets project image thumbnail config override global and ignores invalid values", () => {
+    expect(resolveRuntimeConfig(null, null).imageThumbnails).toEqual({ enabled: true });
+    expect(
+      resolveRuntimeConfig({ imageThumbnails: { enabled: false } }, { imageThumbnails: {} })
+        .imageThumbnails,
+    ).toEqual({ enabled: false });
+    expect(
+      resolveRuntimeConfig(
+        { imageThumbnails: { enabled: false } },
+        { imageThumbnails: { enabled: true } },
+      ).imageThumbnails,
+    ).toEqual({ enabled: true });
   });
 
   it("rejects non-positive, non-integer, and non-finite double paste windows", () => {
@@ -231,6 +248,9 @@ describe("pieditor config", () => {
       doublePaste: {
         enabled: true,
         windowMs: 1000,
+      },
+      imageThumbnails: {
+        enabled: true,
       },
       filePicker: DEFAULT_FILE_PICKER_CONFIG,
       statusBar: {

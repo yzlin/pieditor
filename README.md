@@ -22,6 +22,7 @@ This extension currently provides:
 - `@`-triggered file picking for inserting `@path` refs at the cursor
 - shell completions in `!` / `!!` mode
 - `alt+v` raw clipboard paste that bypasses Pi's large-paste markers
+- image thumbnails in the editor for image paths in the draft (pasted clipboard images, dropped files, `@` refs) in terminals with Kitty graphics support (Kitty, Ghostty, WezTerm, Rex); they adapt to narrow and short terminals such as Rex on iPhone
 - double-paste expansion for terminal bracketed pastes that Pi collapses into large-paste markers
 - double-submit on an exactly empty editor to send `continue` (configurable via `doubleSubmitMessage`), with busy sessions using follow-up delivery
 - `alt+c` / `/copy-editor` raw active prompt editor buffer copy
@@ -97,6 +98,12 @@ Then add the rest of your config fields:
   - only a complete bracketed paste that Pi actually turns into a valid `[paste #…]` marker can arm the feature; short pastes and typed marker-like text do not
   - editing draft text permanently cancels eligibility, even if Undo restores the draft; cursor-only movement does not
   - successful expansion uses Pi's supported full expansion and expands all valid markers in the draft; if expanded content still looks like a paste marker, the repeat falls back to native paste to avoid re-expansion on submit
+- `imageThumbnails`: nested image thumbnail config
+  - `enabled`: default `true`; set `false` to hide thumbnails
+  - thumbnails show only when Pi detects Kitty graphics (`PI_IMAGE_PROTOCOL=kitty` forces it); other terminals are unchanged
+  - each existing `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, or `.bmp` path (up to 20 MB) in the draft gets one tile, once, in draft order
+  - tiles shrink on narrow terminals and wrap into a second row; terminals under 30 rows use one row with a `+N more images` line, and terminals under 10 rows show none
+  - both chrome styles draw thumbnails inside the editor frame, above the bottom border
 - The old `fixedEditor` config is obsolete and ignored. Remove it and choose Pi's official fullscreen mode through `/settings` or `--tui-mode fullscreen` instead.
 - `filePicker`: nested file picker config
   - `respectGitignore`: default `true`
@@ -168,6 +175,9 @@ Then add the rest of your config fields:
   "doublePaste": {
     "enabled": true,
     "windowMs": 1000
+  },
+  "imageThumbnails": {
+    "enabled": true
   },
   "editorChrome": {
     "style": "classic"

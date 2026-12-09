@@ -29,6 +29,9 @@
     "doublePaste": {
       "$ref": "#/$defs/doublePasteConfig"
     },
+    "imageThumbnails": {
+      "$ref": "#/$defs/imageThumbnailsConfig"
+    },
     "filePicker": {
       "$ref": "#/$defs/filePickerConfig"
     },
@@ -65,6 +68,18 @@
           "minimum": 1,
           "default": 1000,
           "description": "Positive time window in milliseconds in which a second paste is treated as a double paste."
+        }
+      }
+    },
+    "imageThumbnailsConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Image thumbnail previews in the editor.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show thumbnails for image paths in the draft (pasted clipboard images, dropped files, @ refs) in terminals with Kitty graphics support, such as Kitty, Ghostty, WezTerm, and Rex."
         }
       }
     },

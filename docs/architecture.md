@@ -75,6 +75,7 @@ Owns:
 - autocomplete wrapping
 - status-bar insertion above the native editor border
 - optional Rex Insert Path integration (`src/editor/rex-path-browser.ts`): when `filePicker.browser` is `"rex"` and `REX_BLOCK` is set, `@` runs `rex do pane.insert_path`; the next bracketed paste is converted to `@` refs if every shell-unescaped word is an existing path, and any other input first ends the wait
+- image thumbnails (`src/editor/image-thumbnails.ts`): finds existing image paths in the draft, plans tile size and strip rows from editor width and terminal rows, composes each strip row into one PNG with Photon (`@silvia-odwyer/photon-node`), and emits it through pi-tui `renderImage` as one Kitty image line followed by empty rows. Building is async; until it finishes, `render` returns empty rows of the final height. Thumbnails render only when pi-tui reports Kitty graphics. Both chrome styles draw them inside the frame, below one blank row. Amp passes them to `renderAmpEditorChrome` as `attachmentLines`: on an image row it writes the sequence, then cursor-forward (`CSI n C`) over the image's `c=` columns instead of spaces, then the right `│`. This relies on Kitty-protocol terminals keeping images on a layer above text, where erasing a line does not remove them (Kitty graphics spec).
 
 ### `src/file-picker/*`
 

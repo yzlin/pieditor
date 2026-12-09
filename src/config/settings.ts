@@ -69,6 +69,12 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
     kind: "positiveInteger",
   },
   {
+    id: "imageThumbnails.enabled",
+    label: "Image thumbnails",
+    description: "Show thumbnails for image paths in the draft (Kitty graphics terminals only).",
+    kind: "boolean",
+  },
+  {
     id: "filePicker.respectGitignore",
     label: "File picker: respect .gitignore",
     description: "Hide gitignored files in the file picker.",

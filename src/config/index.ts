@@ -54,12 +54,21 @@ export interface DoublePasteRuntimeConfig {
   windowMs: number;
 }
 
+export interface ImageThumbnailsConfig {
+  enabled?: boolean;
+}
+
+export interface ImageThumbnailsRuntimeConfig {
+  enabled: boolean;
+}
+
 export interface EditorEnhancementsConfig {
   doubleEscapeCommand?: string | null;
   doubleSubmitMessage?: string;
   commandRemap?: Record<string, string>;
   editorChrome?: EditorChromeConfig;
   doublePaste?: DoublePasteConfig;
+  imageThumbnails?: ImageThumbnailsConfig;
   filePicker?: PickerConfig;
   statusBar?: StatusBarConfig;
 }
@@ -70,6 +79,7 @@ export interface EditorEnhancementsRuntimeConfig {
   commandRemap: Record<string, string>;
   editorChrome: EditorChromeRuntimeConfig;
   doublePaste: DoublePasteRuntimeConfig;
+  imageThumbnails: ImageThumbnailsRuntimeConfig;
   filePicker: PickerRuntimeConfig;
   statusBar: StatusBarRuntimeConfig;
 }
@@ -80,6 +90,7 @@ interface EditorEnhancementsConfigLayer {
   commandRemap?: Record<string, string>;
   editorChrome?: Partial<EditorChromeRuntimeConfig>;
   doublePaste?: Partial<DoublePasteRuntimeConfig>;
+  imageThumbnails?: Partial<ImageThumbnailsRuntimeConfig>;
   filePicker?: Partial<PickerRuntimeConfig>;
   statusBar?: Partial<StatusBarRuntimeConfig>;
 }
@@ -100,6 +111,9 @@ const DEFAULT_CONFIG: EditorEnhancementsRuntimeConfig = {
   doublePaste: {
     enabled: true,
     windowMs: 1000,
+  },
+  imageThumbnails: {
+    enabled: true,
   },
   filePicker: mergeFilePickerConfigs(),
   statusBar: {
@@ -207,6 +221,16 @@ function mergeDoublePasteConfigs(
   }
 
   return merged;
+}
+
+function normalizeImageThumbnailsConfig(
+  value: unknown,
+): Partial<ImageThumbnailsRuntimeConfig> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const raw = value as Record<string, unknown>;
+  return typeof raw.enabled === "boolean" ? { enabled: raw.enabled } : undefined;
 }
 
 function normalizeStatusBarPreset(value: unknown): StatusBarPreset | null {
@@ -435,6 +459,10 @@ function loadConfigFile(
       next.doublePaste = normalizeDoublePasteConfig(parsed.doublePaste);
     }
 
+    if (Object.hasOwn(parsed, "imageThumbnails")) {
+      next.imageThumbnails = normalizeImageThumbnailsConfig(parsed.imageThumbnails);
+    }
+
     if (Object.hasOwn(parsed, "filePicker")) {
       next.filePicker = normalizeFilePickerConfig(parsed.filePicker);
     }
@@ -475,6 +503,12 @@ export function resolveRuntimeConfig(
       projectConfig?.editorChrome,
     ),
     doublePaste: mergeDoublePasteConfigs(globalConfig?.doublePaste, projectConfig?.doublePaste),
+    imageThumbnails: {
+      enabled:
+        projectConfig?.imageThumbnails?.enabled ??
+        globalConfig?.imageThumbnails?.enabled ??
+        DEFAULT_CONFIG.imageThumbnails.enabled,
+    },
     filePicker: mergeFilePickerConfigs(
       DEFAULT_CONFIG.filePicker,
       globalConfig?.filePicker,

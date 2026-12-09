@@ -18,6 +18,7 @@ import { findCompletionShell, type ShellInfo } from "../shell/index.js";
 import { buildAmpStatusLayout, renderStatusBarLine } from "../status-bar/index.js";
 import {
   AMP_BODY_HORIZONTAL_CHROME_WIDTH,
+  findBottomBorderIndex,
   MIN_AMP_WIDTH,
   renderAmpEditorChrome,
 } from "./amp-chrome.js";
@@ -36,6 +37,7 @@ import {
   type DoublePasteState,
   inspectDoublePaste,
 } from "./double-paste.js";
+import { findImagePaths, ImageThumbnailStrip } from "./image-thumbnails.js";
 import { type RexPathBrowser, rexInsertedTextToRefs } from "./rex-path-browser.js";
 
 interface EditorRenderCache {
@@ -54,6 +56,8 @@ interface EnhancedEditorOptions {
   commandRemap: Record<string, string>;
   doublePaste: DoublePasteRuntimeConfig;
   editorChrome: EditorChromeRuntimeConfig;
+  /** Show Kitty graphics thumbnails for image paths in the draft. */
+  imageThumbnails: boolean;
   /** Set when `@` should open Rex's Insert Path instead of the builtin picker. */
   rexPathBrowser?: RexPathBrowser | null;
   statusBar: {
@@ -144,6 +148,20 @@ function didCreateNativePasteMarker(options: {
   );
 }
 
+/** Inserts attachment rows above the classic bottom border, after one blank row. */
+function withClassicAttachments(editorLines: string[], attachments: string[]): string[] {
+  const bottomIndex = attachments.length > 0 ? findBottomBorderIndex(editorLines) : -1;
+  if (bottomIndex < 0) {
+    return editorLines;
+  }
+  return [
+    ...editorLines.slice(0, bottomIndex),
+    "",
+    ...attachments,
+    ...editorLines.slice(bottomIndex),
+  ];
+}
+
 const EMPTY_DOUBLE_PASTE_STATE: DoublePasteState = {
   candidate: null,
   pending: null,
@@ -172,6 +190,8 @@ export class EnhancedEditor extends CustomEditor {
   private readonly options: EnhancedEditorOptions;
   private readonly keybindingsManager: KeybindingsManager;
   private editorRenderCache: EditorRenderCache | null = null;
+  private readonly thumbnailStrip: ImageThumbnailStrip;
+  private imagePathsCache: { text: string; files: string[] } | null = null;
 
   constructor(
     tui: TUI,
@@ -193,6 +213,10 @@ export class EnhancedEditor extends CustomEditor {
         this.editorRenderCache = null;
         this.tuiInstance.requestRender();
       },
+    });
+    this.thumbnailStrip = new ImageThumbnailStrip({
+      onReady: () => this.tuiInstance.requestRender(),
+      muted: (text) => this.ui.theme.fg("muted", text),
     });
 
     this.installOnSubmitInterceptor();
@@ -548,7 +572,10 @@ export class EnhancedEditor extends CustomEditor {
     this.doubleSubmitContinue.dispose();
   }
 
-  private renderWithChrome(width: number): {
+  private renderWithChrome(
+    width: number,
+    thumbnails: string[],
+  ): {
     statusLines?: string[];
     editorLines: string[];
   } {
@@ -562,6 +589,7 @@ export class EnhancedEditor extends CustomEditor {
           borderColor: this.doubleSubmitContinue.isArmed()
             ? (value) => this.ui.theme.fg("warning", value)
             : (value) => this.editorTheme.borderColor(value),
+          attachmentLines: thumbnails,
         }),
       };
     }
@@ -576,13 +604,30 @@ export class EnhancedEditor extends CustomEditor {
     const statusLine = this.renderStatusLine(width, baseEditorLines);
     return {
       statusLines: statusLine === null ? undefined : [statusLine],
-      editorLines,
+      editorLines: withClassicAttachments(editorLines, thumbnails),
     };
   }
 
   render(width: number): string[] {
-    const parts = this.renderWithChrome(width);
+    const parts = this.renderWithChrome(width, this.renderThumbnails(width));
     return [...(parts.statusLines ?? []), ...parts.editorLines];
+  }
+
+  /** Thumbnail rows for image paths in the draft, sized to the space inside the editor frame. */
+  private renderThumbnails(width: number): string[] {
+    if (!this.options.imageThumbnails) {
+      return [];
+    }
+    const text = this.getText();
+    if (this.imagePathsCache?.text !== text) {
+      this.imagePathsCache = { text, files: findImagePaths(text) };
+    }
+    const amp = this.options.editorChrome.style === "amp" && width >= MIN_AMP_WIDTH;
+    return this.thumbnailStrip.render(
+      this.imagePathsCache.files,
+      amp ? width - AMP_BODY_HORIZONTAL_CHROME_WIDTH : width,
+      this.getTerminalRows(),
+    );
   }
 
   private renderEditorLines(width: number): string[] {

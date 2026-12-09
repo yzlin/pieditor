@@ -12,9 +12,16 @@ export interface RenderAmpEditorChromeOptions {
   labels: AmpChromeLabels;
   minBodyHeight?: number;
   borderColor?: (value: string) => string;
+  /**
+   * Rows drawn inside the frame below the text, after one blank row. A row holding a Kitty image
+   * sequence keeps the image as its content: its padding is measured from the text before the
+   * sequence, so `width - 4` columns must hold that text plus the image.
+   */
+  attachmentLines?: string[];
 }
 
 const DEFAULT_MIN_BODY_HEIGHT = 3;
+const KITTY_IMAGE_PREFIX = "\x1b_G";
 export const MIN_AMP_WIDTH = 12;
 export const AMP_BODY_HORIZONTAL_CHROME_WIDTH = 4;
 const ANSI_ESCAPE_PATTERN = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
@@ -43,6 +50,11 @@ function isBorderLine(value: string): boolean {
   return (
     HORIZONTAL_BORDER_PATTERN.test(stripAnsi(value)) || getScrollBorderDirection(value) !== null
   );
+}
+
+/** Index of the native editor's bottom border, or -1. */
+export function findBottomBorderIndex(editorLines: string[]): number {
+  return editorLines.findIndex((line, index) => index > 0 && isBorderLine(line));
 }
 
 function truncateVisible(value: string, width: number): string {
@@ -112,6 +124,16 @@ function renderBodyLine(
   borderColor: (value: string) => string,
 ): string {
   const contentWidth = width - 4;
+  const imageStart = line.indexOf(KITTY_IMAGE_PREFIX);
+  if (imageStart >= 0) {
+    // The image leaves the cursor at its first cell. Skip the cells it covers with cursor-forward
+    // instead of writing spaces, so nothing is written over the image.
+    const imageColumns = Number(/[,;]c=(\d+)/.exec(line)?.[1] ?? 0);
+    const skip = Math.max(0, contentWidth - visibleWidth(line.slice(0, imageStart)));
+    const fill = Math.max(0, skip - imageColumns);
+    const forward = imageColumns > 0 ? `\x1b[${Math.min(skip, imageColumns)}C` : "";
+    return `${borderColor("│")} ${line}${forward}${" ".repeat(fill)} ${borderColor("│")}`;
+  }
   return `${borderColor("│")} ${fitVisible(line, contentWidth)} ${borderColor("│")}`;
 }
 
@@ -138,13 +160,14 @@ export function renderAmpEditorChrome({
   labels,
   minBodyHeight = DEFAULT_MIN_BODY_HEIGHT,
   borderColor = (value) => value,
+  attachmentLines = [],
 }: RenderAmpEditorChromeOptions): string[] {
   if (width < MIN_AMP_WIDTH || editorLines.length < 2) {
     return editorLines;
   }
 
   const topNativeBorder = stripAnsi(editorLines[0] ?? "");
-  const bottomIndex = editorLines.findIndex((line, index) => index > 0 && isBorderLine(line));
+  const bottomIndex = findBottomBorderIndex(editorLines);
 
   if (bottomIndex < 0) {
     return editorLines;
@@ -156,7 +179,7 @@ export function renderAmpEditorChrome({
 
   const body = editorLines.slice(1, bottomIndex);
   const popup = editorLines.slice(bottomIndex + 1);
-  const paddedBody = [...body];
+  const paddedBody = attachmentLines.length > 0 ? [...body, "", ...attachmentLines] : [...body];
   while (paddedBody.length < minBodyHeight) {
     paddedBody.push("");
   }

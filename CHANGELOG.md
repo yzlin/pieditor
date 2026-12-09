@@ -22,6 +22,7 @@ All notable changes to this project will be documented in this file.
 - Add `doubleSubmitMessage` config to customize the text sent by the double-submit gesture (default `continue`).
 - Add `/pieditor` settings menu to edit scalar settings in the global config, applied live without restarting.
 - Add `filePicker.browser: "rex"` to open the Rex terminal's Insert Path popover on `@` and insert the picked paths as `@` refs, with fallback to the builtin picker outside Rex.
+- Add image thumbnail previews in the editor for image paths in the draft on Kitty graphics terminals (Kitty, Ghostty, WezTerm, Rex), sized for narrow and short screens; turn off with `imageThumbnails.enabled: false`.
 
 ### Changed
 
