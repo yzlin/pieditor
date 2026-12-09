@@ -349,23 +349,25 @@ export class ImageThumbnailStrip {
       if (this.pendingKey !== key) {
         return;
       }
-      const lines = codecs ? await this.build(codecs, files, layout, cell) : [];
+      const lines = codecs ? await this.build(key, codecs, files, layout, cell) : null;
       if (this.pendingKey !== key) {
         return;
       }
       this.pendingKey = null;
       this.builtKey = key;
-      this.builtLines = lines;
+      this.builtLines = lines ?? [];
       this.options.onReady();
     });
   }
 
+  /** Builds the strip lines for `key`, or returns null once a newer request replaced it. */
   private async build(
+    key: string,
     codecs: ThumbnailCodecs,
     files: string[],
     layout: ThumbnailLayout,
     cell: CellDimensions,
-  ): Promise<string[]> {
+  ): Promise<string[] | null> {
     const tileWidth = layout.tileColumns * cell.widthPx;
     const tileHeight = layout.tileRows * cell.heightPx;
     const usedTiles = new Set<string>();
@@ -386,6 +388,10 @@ export class ImageThumbnailStrip {
         let tile = this.tileCache.get(tileKey);
         if (!tile) {
           tile = await renderTile(codecs, file, tileWidth, tileHeight);
+          // Stop decoding for a replaced request; only the current build caches and prunes tiles.
+          if (this.pendingKey !== key) {
+            return null;
+          }
           this.tileCache.set(tileKey, tile);
         }
         tiles.push(tile);

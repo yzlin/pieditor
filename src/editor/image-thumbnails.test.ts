@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,8 +15,8 @@ import {
 
 const CELL = { widthPx: 9, heightPx: 18 };
 
-function writePng(path: string, width: number, height: number): void {
-  const rgba = new Uint8Array(width * height * 4).fill(200);
+function writePng(path: string, width: number, height: number, value = 200): void {
+  const rgba = new Uint8Array(width * height * 4).fill(value);
   const image = new photon.PhotonImage(rgba, width, height);
   writeFileSync(path, image.get_bytes());
   image.free();
@@ -207,5 +207,45 @@ describe("ImageThumbnailStrip", () => {
     expect(red(36, 36)).toBe(48);
     // `writePng` fills alpha with 200 too, so the image blends over the card: 200·α + 48·(1−α).
     expect(red(81 + 36, 36)).toBe(167);
+  });
+
+  it("keeps the newest request's tiles cached when an older build is replaced mid-way", async () => {
+    setCapabilities({ images: "kitty", trueColor: true, hyperlinks: false });
+    const many = [1, 2, 3, 4, 5].map((index) => join(dir, `race-${index}.png`));
+    // A whole-second mtime survives being set again exactly; the tile cache keys on it.
+    const pinnedTime = 1_700_000_000;
+    for (const file of many) {
+      writePng(file, 400, 400, 255);
+      utimesSync(file, pinnedTime, pinnedTime);
+    }
+    const [first = ""] = many;
+    // Load the codecs first so the next build is really running when it is replaced.
+    await renderReady([first], 80, 40);
+
+    let ready: () => void = () => undefined;
+    const strip = new ImageThumbnailStrip({ onReady: () => ready(), muted: (text) => text });
+    const readyPromise = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    strip.render(many, 80, 40);
+    // Let the five-image build start decoding, then replace it with a smaller tile size.
+    await new Promise((resolve) => setImmediate(resolve));
+    strip.render([first], 80, 15);
+    await readyPromise;
+    // Give the replaced build time to finish, if it still runs.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    // New, fully transparent pixels under the same mtime: a cached tile still shows the old ones.
+    writePng(first, 400, 400, 0);
+    utimesSync(first, pinnedTime, pinnedTime);
+    const next = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const files = [first, join(dir, "wide.png")];
+    strip.render(files, 80, 15);
+    await next;
+    const { width, rgba } = decodeStrip(strip.render(files, 80, 15)[0] ?? "");
+    // Tiles are 36×36 px at 15 rows (4×2 cells); sample the first tile's center.
+    expect(rgba[(18 * width + 18) * 4]).toBe(255);
   });
 });
