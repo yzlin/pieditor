@@ -15,6 +15,8 @@ type Photon = typeof import("@silvia-odwyer/photon-node");
 const IMAGE_EXTENSION = /\.(?:png|jpe?g|gif|webp|bmp)$/i;
 /** `@"…"`, `"…"`, `'…'`, or a bare token with backslash-escaped characters. */
 const PATH_TOKEN = /@?"([^"\n]+)"|@?'([^'\n]+)'|@?((?:\\.|[^\s"'\\])+)/g;
+/** Unescaped punctuation that ends a bare token in prose or lists, e.g. `a.png, b.png`. */
+const TRAILING_PUNCTUATION = /(?<!\\)[,;:.!?)\]]+$/;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const GAP_COLUMNS = 1;
 const TILE_BACKGROUND = [48, 48, 48] as const;
@@ -48,7 +50,8 @@ export function findImagePaths(
 ): string[] {
   const found: string[] = [];
   for (const match of text.matchAll(PATH_TOKEN)) {
-    const candidate = match[1] ?? match[2] ?? match[3]?.replace(/\\(.)/g, "$1");
+    const candidate =
+      match[1] ?? match[2] ?? match[3]?.replace(TRAILING_PUNCTUATION, "").replace(/\\(.)/g, "$1");
     if (!candidate || !IMAGE_EXTENSION.test(candidate)) {
       continue;
     }

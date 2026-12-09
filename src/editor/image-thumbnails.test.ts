@@ -39,6 +39,14 @@ describe("findImagePaths", () => {
     ]);
   });
 
+  it("finds comma-separated escaped paths", () => {
+    const files = ["/T/My Shots/a (2).png", "/T/My Shots/b (2).png", "/T/My Shots/c (2).png"];
+    const text = files.map((file) => file.replace(/([ ()])/g, "\\$1")).join(", ");
+    expect(findImagePaths(`${text}.`, (path) => (files.includes(path) ? path : null))).toEqual(
+      files,
+    );
+  });
+
   it("ignores non-image files and paths that do not exist", () => {
     expect(findImagePaths("@/tmp/x.txt /tmp/missing.png", resolveFile)).toEqual([]);
   });
