@@ -111,8 +111,6 @@ describe("planThumbnailLayout", () => {
   it("shrinks tiles and wraps into a second strip on a narrow phone-sized terminal", () => {
     const layout = planThumbnailLayout(8, 44, 40, CELL);
     expect(layout).toEqual({ indent: 2, tileColumns: 6, tileRows: 3, strips: [6, 2], hidden: 0 });
-    // Indent, six tiles, five gaps: the strip leaves the last column free.
-    expect(2 + 6 * 6 + 5).toBe(43);
   });
 
   it("keeps one short strip and counts overflow on a short terminal", () => {
