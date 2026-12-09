@@ -28,6 +28,7 @@ All notable changes to this project will be documented in this file.
 
 - Use Pi-owned regular/fullscreen rendering. Users choose official fullscreen through `/settings` or `--tui-mode fullscreen`; pieditor does not force or migrate the setting.
 - Update release workflow GitHub Actions to current major versions and run npm publishing on Node.js 24.
+- Decode image thumbnails with `@earendil-works/pi-images`: about 4× faster on large photos with much lower memory, and phone photos now show upright by their EXIF orientation.
 
 ### Fixed
 

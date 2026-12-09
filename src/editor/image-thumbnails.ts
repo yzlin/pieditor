@@ -1,7 +1,9 @@
 import { readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 
+import { compileImages, openImageJob } from "@earendil-works/pi-images";
 import {
   allocateImageId,
   type CellDimensions,
@@ -11,6 +13,12 @@ import {
 } from "@earendil-works/pi-tui";
 
 type Photon = typeof import("@silvia-odwyer/photon-node");
+
+/** Photon composes and encodes the strip; pi-images decodes and fits each source image. */
+interface ThumbnailCodecs {
+  photon: Photon;
+  images: WebAssembly.Module;
+}
 
 const IMAGE_EXTENSION = /\.(?:png|jpe?g|gif|webp|bmp)$/i;
 /** `@"…"`, `"…"`, `'…'`, or a bare token with backslash-escaped characters. */
@@ -113,8 +121,84 @@ interface Tile {
   rgba: Uint8Array;
 }
 
-/** Decodes an image and fits it, centered, on an opaque card of the given pixel size. */
-function renderTile(photon: Photon, file: string, width: number, height: number): Tile {
+function readTiffOrientation(bytes: Uint8Array, start: number): number {
+  if (start + 8 > bytes.length) {
+    return 1;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const little = bytes[start] === 0x49;
+  const ifd = start + view.getUint32(start + 4, little);
+  if (ifd + 2 > bytes.length) {
+    return 1;
+  }
+  const entries = view.getUint16(ifd, little);
+  for (let index = 0; index < entries; index++) {
+    const entry = ifd + 2 + index * 12;
+    if (entry + 12 > bytes.length) {
+      return 1;
+    }
+    if (view.getUint16(entry, little) === 0x0112) {
+      return view.getUint16(entry + 8, little);
+    }
+  }
+  return 1;
+}
+
+function isExifHeader(bytes: Uint8Array, offset: number): boolean {
+  return String.fromCharCode(...bytes.subarray(offset, offset + 6)) === "Exif\0\0";
+}
+
+/** Reads the EXIF orientation (1–8) of a JPEG or WebP; anything else is upright (1). */
+export function readExifOrientation(bytes: Uint8Array): number {
+  const ascii = (offset: number, length: number) =>
+    String.fromCharCode(...bytes.subarray(offset, offset + length));
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 4 <= bytes.length && bytes[offset] === 0xff) {
+      const marker = bytes[offset + 1];
+      if (marker === 0xff) {
+        offset++;
+        continue;
+      }
+      // Start of scan or end of image: no metadata follows.
+      if (marker === 0xda || marker === 0xd9) {
+        return 1;
+      }
+      if (marker === 0xe1 && isExifHeader(bytes, offset + 4)) {
+        return readTiffOrientation(bytes, offset + 10);
+      }
+      offset += 2 + (((bytes[offset + 2] ?? 0) << 8) | (bytes[offset + 3] ?? 0));
+    }
+    return 1;
+  }
+  if (ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP") {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let offset = 12;
+    while (offset + 8 <= bytes.length) {
+      const size = view.getUint32(offset + 4, true);
+      const data = offset + 8;
+      if (ascii(offset, 4) === "EXIF") {
+        return readTiffOrientation(bytes, isExifHeader(bytes, data) ? data + 6 : data);
+      }
+      // RIFF chunks are padded to an even size.
+      offset = data + size + (size % 2);
+    }
+  }
+  return 1;
+}
+
+/**
+ * Decodes an image upright, fits it, centered, on an opaque card of the given pixel size.
+ * pi-images decodes at reduced size where it can; Photon reads back the small fitted PNG. Each
+ * tile gets its own job, so a trap (a decompression bomb) blanks one tile and its memory is freed.
+ */
+async function renderTile(
+  codecs: ThumbnailCodecs,
+  file: string,
+  width: number,
+  height: number,
+): Promise<Tile> {
+  const { photon } = codecs;
   const rgba = new Uint8Array(width * height * 4);
   for (let offset = 0; offset < rgba.length; offset += 4) {
     rgba[offset] = TILE_BACKGROUND[0];
@@ -123,14 +207,22 @@ function renderTile(photon: Photon, file: string, width: number, height: number)
     rgba[offset + 3] = 255;
   }
 
-  let source: InstanceType<Photon["PhotonImage"]> | null = null;
   let resized: InstanceType<Photon["PhotonImage"]> | null = null;
+  const job = await openImageJob(codecs.images).catch(() => null);
   try {
-    source = photon.PhotonImage.new_from_byteslice(new Uint8Array(readFileSync(file)));
-    const scale = Math.min(width / source.get_width(), height / source.get_height());
-    const fitWidth = Math.max(1, Math.round(source.get_width() * scale));
-    const fitHeight = Math.max(1, Math.round(source.get_height() * scale));
-    resized = photon.resize(source, fitWidth, fitHeight, photon.SamplingFilter.Triangle);
+    if (!job) {
+      return { width, height, rgba };
+    }
+    const bytes = new Uint8Array(readFileSync(file));
+    const fitted = job.fit(bytes, width, height, readExifOrientation(bytes));
+    const png = fitted ? job.png() : undefined;
+    if (!fitted || !png) {
+      return { width, height, rgba };
+    }
+    // The PNG is a view into the job's memory; Photon copies it before the next job call.
+    resized = photon.PhotonImage.new_from_byteslice(png);
+    const fitWidth = fitted.width;
+    const fitHeight = fitted.height;
     const pixels = resized.get_raw_pixels();
     const left = Math.floor((width - fitWidth) / 2);
     const top = Math.floor((height - fitHeight) / 2);
@@ -151,7 +243,7 @@ function renderTile(photon: Photon, file: string, width: number, height: number)
     // Undecodable images keep the empty card so the strip layout stays stable.
   } finally {
     resized?.free();
-    source?.free();
+    job?.close();
   }
   return { width, height, rgba };
 }
@@ -180,21 +272,23 @@ function composeStrip(
   }
 }
 
-let photonPromise: Promise<Photon | null> | null = null;
+let codecsPromise: Promise<ThumbnailCodecs | null> | null = null;
 
-function loadPhoton(): Promise<Photon | null> {
-  photonPromise ??= import("@silvia-odwyer/photon-node").then(
-    (module) => ((module as { default?: Photon }).default ?? module) as Photon,
-    () => null,
-  );
-  return photonPromise;
+function loadCodecs(): Promise<ThumbnailCodecs | null> {
+  codecsPromise ??= (async () => {
+    const module = await import("@silvia-odwyer/photon-node");
+    const photon = ((module as { default?: Photon }).default ?? module) as Photon;
+    const wasm = createRequire(import.meta.url).resolve("@earendil-works/pi-images/pi-images.wasm");
+    const images = await compileImages(new Uint8Array(readFileSync(wasm)));
+    return { photon, images };
+  })().catch(() => null);
+  return codecsPromise;
 }
 
 interface ThumbnailStripOptions {
   /** Called when thumbnails finished building and the editor should render again. */
   onReady: () => void;
   muted: (text: string) => string;
-  loadPhoton?: () => Promise<Photon | null>;
 }
 
 /**
@@ -250,32 +344,37 @@ export class ImageThumbnailStrip {
       return;
     }
     this.pendingKey = key;
-    void (this.options.loadPhoton ?? loadPhoton)().then((photon) => {
-      // A newer draft or width replaced this request while Photon loaded.
+    void loadCodecs().then(async (codecs) => {
+      // A newer draft or width replaced this request while the codecs loaded.
+      if (this.pendingKey !== key) {
+        return;
+      }
+      const lines = codecs ? await this.build(codecs, files, layout, cell) : [];
       if (this.pendingKey !== key) {
         return;
       }
       this.pendingKey = null;
       this.builtKey = key;
-      this.builtLines = photon ? this.build(photon, files, layout, cell) : [];
+      this.builtLines = lines;
       this.options.onReady();
     });
   }
 
-  private build(
-    photon: Photon,
+  private async build(
+    codecs: ThumbnailCodecs,
     files: string[],
     layout: ThumbnailLayout,
     cell: CellDimensions,
-  ): string[] {
+  ): Promise<string[]> {
     const tileWidth = layout.tileColumns * cell.widthPx;
     const tileHeight = layout.tileRows * cell.heightPx;
     const usedTiles = new Set<string>();
     const lines: string[] = [];
     let next = 0;
 
-    layout.strips.forEach((count, stripIndex) => {
-      const tiles = files.slice(next, next + count).map((file) => {
+    for (const [stripIndex, count] of layout.strips.entries()) {
+      const tiles: Tile[] = [];
+      for (const file of files.slice(next, next + count)) {
         let mtime = 0;
         try {
           mtime = statSync(file).mtimeMs;
@@ -286,14 +385,14 @@ export class ImageThumbnailStrip {
         usedTiles.add(tileKey);
         let tile = this.tileCache.get(tileKey);
         if (!tile) {
-          tile = renderTile(photon, file, tileWidth, tileHeight);
+          tile = await renderTile(codecs, file, tileWidth, tileHeight);
           this.tileCache.set(tileKey, tile);
         }
-        return tile;
-      });
+        tiles.push(tile);
+      }
       next += count;
 
-      const strip = composeStrip(photon, tiles, GAP_COLUMNS * cell.widthPx);
+      const strip = composeStrip(codecs.photon, tiles, GAP_COLUMNS * cell.widthPx);
       this.imageIds[stripIndex] ??= allocateImageId();
       const rendered = renderImage(
         strip.base64,
@@ -306,14 +405,14 @@ export class ImageThumbnailStrip {
         },
       );
       if (!rendered) {
-        return;
+        continue;
       }
       lines.push(`${" ".repeat(layout.indent)}${rendered.sequence}`);
       // Kitty draws the image downward over rows that must stay empty.
       for (let row = 1; row < layout.tileRows; row++) {
         lines.push("");
       }
-    });
+    }
 
     for (const tileKey of this.tileCache.keys()) {
       if (!usedTiles.has(tileKey)) {
